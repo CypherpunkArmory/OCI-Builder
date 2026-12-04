@@ -33,9 +33,13 @@ RUN chmod a+x /usr/share/userland/keep-langpack.sh \
 # files* but not the binary, and ubuntu/kali only got it as an incidental
 # transitive dep -- either could silently regress and break init for every VM
 # session. systemd-sysv provides the /sbin/init -> systemd link avf-init execs.
+# (UserLAnd Cloud's ula-init hands PID 1 to systemd the same way.) dbus is only a
+# recommendation of systemd's, so it is named too: without a system bus,
+# systemctl run as the user cannot connect.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd \
       systemd-sysv \
+      dbus \
       sudo \
       dropbear \
       sshfs \
