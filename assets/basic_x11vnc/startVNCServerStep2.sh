@@ -49,7 +49,9 @@ done
 export UL_DPI DIMENSIONS
 /usr/share/userland/desktop/basic-session.sh > $VNC_DIR/session.log 2>&1 < /dev/null &
 
-x11vnc -xkb -noxrecord -noxfixes -noxdamage -display :${VNC_DISPLAY} -N -usepw -shared -noshm \
+# -forever: x11vnc otherwise exits when its first viewer disconnects, and the desktop can't be
+# opened again while it keeps running (UserLAnd Cloud reconnects to the machine's desktop).
+x11vnc -xkb -noxrecord -noxfixes -noxdamage -display :${VNC_DISPLAY} -N -usepw -shared -noshm -forever \
   > $VNC_DIR/x11vnc.log 2>&1 < /dev/null &
 VNC_PID=$!
 
