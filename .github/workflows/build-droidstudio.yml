@@ -1,0 +1,29 @@
+name: Build DroidStudio
+
+# An app image is built on its base image's :next, so it is rebuilt after every run of the base's
+# workflow -- weekly, which also picks up new versions of its packages -- as well as when its own
+# files change.
+on:
+  workflow_run:
+    workflows: ['Build Ubuntu Basic']
+    types: [completed]
+  workflow_dispatch:
+  push:
+    branches: [master, droidstudio]
+    paths:
+      - Dockerfile.droidstudio
+      - apps/droidstudio.sh
+      - apps/droidstudio-fetch.sh
+      - assets/droidstudio/**
+      - assets/desktop/basic-session.sh
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    uses: ./.github/workflows/build-image.yml
+    with:
+      image_name: userland-droidstudio
+      upstream_image: ghcr.io/cypherpunkarmory/userland-ubuntu_basic:next
+      dockerfile: Dockerfile.droidstudio
+      platforms: linux/amd64,linux/arm64
+    secrets: inherit

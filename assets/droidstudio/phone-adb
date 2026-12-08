@@ -1,0 +1,82 @@
+#!/bin/bash
+# Connects adb to this phone, the one DroidStudio runs on, so Android Studio can install and run
+# apps here. UserLAnd pairs with the phone over wireless debugging (its "Connect to this phone"
+# wizard) and hands that pairing over in /var/lib/userland/adb (see AdbBridge in UserLAnd): the
+# key the phone now trusts, and "connect", the wireless debugging address while it is on.
+#
+#   phone-adb            connect once, waiting up to 30s for the address
+#   phone-adb --watch    stay running, reconnecting whenever the address changes
+#                        (wireless debugging gets a new port each time it is turned on)
+SHARED=/var/lib/userland/adb
+
+# The SDK's adb once it is installed, so this and Android Studio share one adb server: a client
+# of another version restarts the server, dropping the connection. (On arm64 droidstudio makes
+# that adb the image's aarch64 build, which is also the one in PATH.)
+ADB=adb
+sdk_adb=${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb
+"$sdk_adb" version > /dev/null 2>&1 && ADB=$sdk_adb
+adb() { "$ADB" "$@"; }
+
+# The phone trusts UserLAnd's key, so this adb uses the same one. A changed key needs a new adb
+# server: the server reads its keys only when it starts.
+use_key() {
+  [ -r "$SHARED/adbkey" ] || return 1
+  mkdir -p "$HOME/.android"
+  if ! cmp -s "$SHARED/adbkey" "$HOME/.android/adbkey"; then
+    cp "$SHARED/adbkey" "$HOME/.android/adbkey"
+    cp "$SHARED/adbkey.pub" "$HOME/.android/adbkey.pub" 2>/dev/null
+    chmod 600 "$HOME/.android/adbkey"
+    adb kill-server > /dev/null 2>&1
+  fi
+}
+
+address() { cat "$SHARED/connect" 2>/dev/null; }
+
+connect() {
+  local a=$1
+  adb devices 2>/dev/null | grep -q "^$a[[:space:]]*device" && return 0
+  adb connect "$a" 2>&1 | grep -v '^\* daemon' | sed 's/^/phone-adb: /'
+  adb devices 2>/dev/null | grep -q "^$a[[:space:]]*device"
+}
+
+if ! use_key; then
+  echo "phone-adb: this phone isn't paired yet. Close DroidStudio and open it again, and choose"
+  echo "phone-adb: Pair when it asks to run your apps on this phone."
+  exit 1
+fi
+
+if [ "${1:-}" = --watch ]; then
+  last="" said=""
+  while :; do
+    a=$(address)
+    if [ -z "$a" ]; then
+      [ "$said" = off ] || { echo "$(date +%T) wireless debugging is off"; said=off; }
+    elif [ "$a" != "$last" ] || ! adb devices 2>/dev/null | grep -q "^$a[[:space:]]*device"; then
+      if connect "$a" > /dev/null; then
+        echo "$(date +%T) connected to $a"; last=$a said=""
+      elif [ "$said" != "$a" ]; then
+        echo "$(date +%T) couldn't connect to $a"; said=$a
+      fi
+    fi
+    sleep 5
+  done
+fi
+
+for i in $(seq 30); do
+  [ -n "$(address)" ] && break
+  sleep 1
+done
+a=$(address)
+if [ -z "$a" ]; then
+  echo "phone-adb: wireless debugging is off. Turn it on in Settings > Developer options >"
+  echo "phone-adb: Wireless debugging, then run phone-adb again."
+  exit 1
+fi
+if connect "$a"; then
+  echo "phone-adb: connected to this phone ($a)"
+else
+  echo "phone-adb: couldn't connect to $a. If the phone no longer trusts this app, pair it again:"
+  echo "phone-adb: Settings > Developer options > Wireless debugging, forget UserLAnd's pairing,"
+  echo "phone-adb: then reopen DroidStudio and choose Pair."
+  exit 1
+fi

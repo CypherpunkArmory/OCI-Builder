@@ -1,0 +1,138 @@
+#!/bin/bash
+# droidstudio: Android Studio on this phone. DroidStudio's session runs it at the start, in the
+# terminal it opens; run it again to start Studio once more.
+#
+# The first time, it downloads Android Studio from Google (once you have accepted Google's terms
+# for it) and, on arm64, puts in the native parts Google builds only for x86-64, from the image's
+# /opt/droidstudio/arm64. Each time, it points Gradle at the image's arm64 aapt2, replaces the
+# x86-64 tools the SDK Manager installs with arm64 builds as they appear, keeps adb connected to
+# this phone (phone-adb), and starts Studio on the image's JetBrains Runtime.
+set -u
+VERSION=2026.2.3.6
+NAME="Android Studio Rabbit 3 (2026.2.3)"
+URL=https://dl.google.com/dl/android/studio/ide-zips/$VERSION/android-studio-rabbit3-linux.tar.gz
+SHA256=bf835cefceb7caaa38666d89b67b6b2502cd75e33f0d7e1c39a33b5f349f0889
+DS=/opt/droidstudio
+DATA=$HOME/.local/share/droidstudio
+STUDIO=$DATA/android-studio
+export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
+export STUDIO_JDK=$DS/jbr JAVA_HOME=$DS/jbr
+ARM=""
+[ "$(uname -m)" = aarch64 ] && ARM=1
+
+install_studio() {
+  [ "$(cat "$STUDIO/.droidstudio-version" 2>/dev/null)" = "$VERSION" ] && return 0
+  echo
+  echo "DroidStudio runs $NAME, downloaded from Google (1.6 GB)."
+  echo "Android Studio and the Android SDK it installs are Google's, under Google's terms:"
+  echo "  https://developer.android.com/studio/terms"
+  echo
+  read -r -p "Type yes to accept those terms and download Android Studio: " answer
+  if [ "$answer" != yes ]; then
+    echo "Not downloaded. Run droidstudio to be asked again."
+    return 1
+  fi
+  mkdir -p "$DATA"
+  local t=$DATA/android-studio.tar.gz
+  echo "Downloading $NAME..."
+  if ! curl -fL --retry 5 -C - -o "$t" "$URL"; then
+    echo "The download stopped. Run droidstudio to carry on from where it got to."
+    return 1
+  fi
+  echo "Checking the download..."
+  if ! echo "$SHA256  $t" | sha256sum -c --quiet; then
+    rm -f "$t"
+    echo "The download was damaged. Run droidstudio to download it again."
+    return 1
+  fi
+  echo "Unpacking it..."
+  rm -rf "$STUDIO"
+  tar -xzf "$t" -C "$DATA" && rm -f "$t" || return 1
+  [ -n "$ARM" ] && adapt_to_arm64
+  echo "$VERSION" > "$STUDIO/.droidstudio-version"
+}
+
+# Studio's x86-64 natives, replaced by their aarch64 builds (see droidstudio-fetch.sh in
+# OCI-Builder). Its x86-64 runtime goes: STUDIO_JDK is the image's.
+adapt_to_arm64() {
+  rm -rf "$STUDIO/jbr"
+  # studio.sh loads JNA from lib/jna/amd64 whatever the architecture.
+  install -m644 "$DS/arm64/libjnidispatch.so" "$STUDIO/lib/jna/amd64/libjnidispatch.so"
+  mkdir -p "$STUDIO/lib/pty4j/linux/aarch64" "$STUDIO/lib/native/linux-aarch64"
+  install -m644 "$DS/arm64/libpty.so" "$STUDIO/lib/pty4j/linux/aarch64/libpty.so"
+  install -m644 "$DS/arm64/libskiko-linux-arm64.so" "$STUDIO/lib/skiko-awt-runtime-all/"
+  install -m644 "$DS/arm64/libsqliteij.so" "$STUDIO/lib/native/linux-aarch64/"
+  install -m755 "$DS/arm64/fsnotifier" "$DS/arm64/restarter" "$STUDIO/bin/"
+}
+
+# Settings that are missing are added; any the user has set are left as they are.
+configure() {
+  local p=$HOME/.gradle/gradle.properties
+  mkdir -p "$HOME/.gradle"
+  setprop() { grep -q "^$1=" "$p" 2>/dev/null || echo "$1=$2" >> "$p"; }
+  # AGP downloads an x86-64 aapt2.
+  [ -n "$ARM" ] && setprop android.aapt2FromMavenOverride "$DS/arm64/sdk-tools/build-tools/aapt2"
+  # Room for Studio beside Gradle on a phone, and no file watching (proot's inotify is limited).
+  setprop org.gradle.jvmargs "-Xmx1536m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+  setprop org.gradle.workers.max 2
+  setprop org.gradle.vfs.watch false
+  setprop kotlin.compiler.execution.strategy in-process
+
+  # Studio's own heap: 2 GB on a phone with 10 GB or more, else 1.5 GB.
+  local dir mem heap=1536m
+  dir=$(sed -n 's/.*"dataDirectoryName": *"\([^"]*\)".*/\1/p' "$STUDIO/product-info.json" | head -1)
+  mem=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
+  [ "${mem:-0}" -ge 9 ] && heap=2048m
+  if [ -n "$dir" ] && [ ! -f "$HOME/.config/Google/$dir/studio64.vmoptions" ]; then
+    mkdir -p "$HOME/.config/Google/$dir"
+    echo "-Xmx$heap" > "$HOME/.config/Google/$dir/studio64.vmoptions"
+  fi
+}
+
+# The SDK Manager installs Google's build-tools and platform-tools, which are x86-64. Each such
+# tool is swapped for the image's aarch64 build as it appears (the original kept beside it).
+fix_sdk_tools() {
+  local f t
+  for f in "$ANDROID_HOME"/build-tools/*/{aapt,aapt2,aidl,zipalign,dexdump,split-select} \
+           "$ANDROID_HOME/platform-tools/adb"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    # e_machine 0x3e: x86-64
+    [ "$(od -An -tx1 -j18 -N1 "$f" 2>/dev/null | tr -d ' ')" = 3e ] || continue
+    case "$f" in
+      */platform-tools/adb) t=$DS/arm64/sdk-tools/platform-tools/adb ;;
+      *) t=$DS/arm64/sdk-tools/build-tools/$(basename "$f") ;;
+    esac
+    mv -f "$f" "$f.x86_64" && ln -s "$t" "$f"
+  done
+}
+
+# Runs one copy of a background helper for this session.
+helper() {
+  local name=$1; shift
+  local pidfile=$DATA/$name.pid
+  if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then return; fi
+  setsid "$@" > "$DATA/$name.log" 2>&1 < /dev/null &
+  echo $! > "$pidfile"
+}
+
+mkdir -p "$DATA"
+install_studio || exit 1
+configure
+if [ -n "$ARM" ]; then
+  fix_sdk_tools
+  helper sdk-tools bash -c "$(declare -f fix_sdk_tools); DS=$DS ANDROID_HOME=$ANDROID_HOME; while sleep 10; do fix_sdk_tools; done"
+fi
+helper phone-adb phone-adb --watch
+
+# Studio's main window opens maximized: the desktop is the phone's screen.
+if command -v wmctrl > /dev/null; then
+  helper maximize bash -c 'for i in $(seq 600); do
+    w=$(wmctrl -l | grep -E "Android Studio|Welcome to" | head -1 | cut -d" " -f1)
+    [ -n "$w" ] && { wmctrl -i -r "$w" -b add,maximized_vert,maximized_horz; exit; }
+    sleep 1
+  done'
+fi
+
+echo "Starting Android Studio (its log: $DATA/studio.log)."
+echo "This terminal can be closed; Android Studio keeps running."
+setsid "$STUDIO/bin/studio.sh" > "$DATA/studio.log" 2>&1 < /dev/null &
