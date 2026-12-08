@@ -17,7 +17,9 @@ rm -rf /var/lib/apt/lists/*
 
 # A login shell (the session's terminal) finds the SDK and Studio's runtime, as Studio does.
 cat > /etc/profile.d/apkstudio.sh <<'EOF'
-export ANDROID_HOME="$HOME/Android/Sdk"
+# The SDK the app downloaded into /opt, or one installed in the home folder
+if [ -d /opt/android-sdk/platforms ]; then export ANDROID_HOME=/opt/android-sdk
+else export ANDROID_HOME="$HOME/Android/Sdk"; fi
 export JAVA_HOME=/opt/apkstudio/jbr
 case ":$PATH:" in *":$ANDROID_HOME/platform-tools:"*) ;; *) PATH="$PATH:$ANDROID_HOME/platform-tools" ;; esac
 EOF

@@ -2,11 +2,14 @@
 # apkstudio: Android Studio on this phone. ApkStudio's session runs it at the start, in the
 # terminal it opens; run it again to start Studio once more.
 #
-# The first time, it downloads Android Studio from Google (once you have accepted Google's terms
-# for it) and, on arm64, puts in the native parts Google builds only for x86-64, from the image's
-# /opt/apkstudio/arm64. Each time, it points Gradle at the image's arm64 aapt2, replaces the
-# x86-64 tools the SDK Manager installs with arm64 builds as they appear, keeps adb connected to
-# this phone (phone-adb), and starts Studio on the image's JetBrains Runtime.
+# The ApkStudio app downloads Android Studio and the Android SDK from Google into /opt as it sets
+# up (once the user has accepted Google's terms there; see ExtraDownloads in UserLAnd), since
+# only Google may distribute them. The first time, this puts in, on arm64, the native parts
+# Google builds only for x86-64 (the image's /opt/apkstudio/arm64), records the SDK's license,
+# and sets Studio up so it opens straight to its welcome screen. Each time, it points Gradle at
+# the image's arm64 aapt2, replaces the x86-64 tools the SDK Manager installs with arm64 builds
+# as they appear, keeps adb connected to this phone (phone-adb), and starts Studio on the image's
+# JetBrains Runtime. Without the app's downloads (an older ApkStudio), it downloads Studio itself.
 set -u
 VERSION=2026.2.3.6
 NAME="Android Studio Rabbit 3 (2026.2.3)"
@@ -14,23 +17,29 @@ URL=https://dl.google.com/dl/android/studio/ide-zips/$VERSION/android-studio-rab
 SHA256=bf835cefceb7caaa38666d89b67b6b2502cd75e33f0d7e1c39a33b5f349f0889
 DS=/opt/apkstudio
 DATA=$HOME/.local/share/apkstudio
-STUDIO=$DATA/android-studio
-export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
+# What the app downloaded, and whether the user accepted Google's terms there
+DOWNLOADS=/var/lib/userland/downloads
+STUDIO=/opt/android-studio
+[ -x "$STUDIO/bin/studio.sh" ] || STUDIO=$DATA/android-studio
+if [ -d /opt/android-sdk/platforms ]; then export ANDROID_HOME=/opt/android-sdk
+else export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}; fi
 export STUDIO_JDK=$DS/jbr JAVA_HOME=$DS/jbr
 ARM=""
 [ "$(uname -m)" = aarch64 ] && ARM=1
 
 install_studio() {
-  [ "$(cat "$STUDIO/.apkstudio-version" 2>/dev/null)" = "$VERSION" ] && return 0
+  [ -x "$STUDIO/bin/studio.sh" ] && return 0
   echo
   echo "ApkStudio runs $NAME, downloaded from Google (1.6 GB)."
-  echo "Android Studio and the Android SDK it installs are Google's, under Google's terms:"
-  echo "  https://developer.android.com/studio/terms"
-  echo
-  read -r -p "Type yes to accept those terms and download Android Studio: " answer
-  if [ "$answer" != yes ]; then
-    echo "Not downloaded. Run apkstudio to be asked again."
-    return 1
+  if [ ! -f "$DOWNLOADS/terms-accepted" ]; then
+    echo "Android Studio and the Android SDK it installs are Google's, under Google's terms:"
+    echo "  https://developer.android.com/studio/terms"
+    echo
+    read -r -p "Type yes to accept those terms and download Android Studio: " answer
+    if [ "$answer" != yes ]; then
+      echo "Not downloaded. Run apkstudio to be asked again."
+      return 1
+    fi
   fi
   mkdir -p "$DATA"
   local t=$DATA/android-studio.tar.gz
@@ -48,13 +57,12 @@ install_studio() {
   echo "Unpacking it..."
   rm -rf "$STUDIO"
   tar -xzf "$t" -C "$DATA" && rm -f "$t" || return 1
-  [ -n "$ARM" ] && adapt_to_arm64
-  echo "$VERSION" > "$STUDIO/.apkstudio-version"
 }
 
 # Studio's x86-64 natives, replaced by their aarch64 builds (see apkstudio-fetch.sh in
 # OCI-Builder). Its x86-64 runtime goes: STUDIO_JDK is the image's.
 adapt_to_arm64() {
+  [ -f "$STUDIO/.apkstudio-arm64" ] && return 0
   rm -rf "$STUDIO/jbr"
   # studio.sh loads JNA from lib/jna/amd64 whatever the architecture.
   install -m644 "$DS/arm64/libjnidispatch.so" "$STUDIO/lib/jna/amd64/libjnidispatch.so"
@@ -63,6 +71,39 @@ adapt_to_arm64() {
   install -m644 "$DS/arm64/libskiko-linux-arm64.so" "$STUDIO/lib/skiko-awt-runtime-all/"
   install -m644 "$DS/arm64/libsqliteij.so" "$STUDIO/lib/native/linux-aarch64/"
   install -m755 "$DS/arm64/fsnotifier" "$DS/arm64/restarter" "$STUDIO/bin/"
+  touch "$STUDIO/.apkstudio-arm64"
+}
+
+# Once the app's downloads are in: the SDK's license, which the user accepted in the app with
+# Google's terms, and Studio's first-run questions answered, so it opens at its welcome screen:
+# its setup wizard (the SDK is already here), usage statistics (not sent; Settings can change
+# that) and the Google sign-in it offers. Only what is missing is written.
+prepare_first_run() {
+  if [ -f "$DOWNLOADS/terms-accepted" ] && [ -d "$ANDROID_HOME/platforms" ]; then
+    mkdir -p "$ANDROID_HOME/licenses"
+    [ -f "$ANDROID_HOME/licenses/android-sdk-license" ] ||
+      printf '\n24333f8a63b6825ea9c5514f83c2829b004d1fee' > "$ANDROID_HOME/licenses/android-sdk-license"
+  fi
+  local dir opt
+  dir=$(sed -n 's/.*"dataDirectoryName": *"\([^"]*\)".*/\1/p' "$STUDIO/product-info.json" | head -1)
+  [ -n "$dir" ] || return 0
+  opt=$HOME/.config/Google/$dir/options
+  mkdir -p "$opt" "$HOME/.android"
+  if [ -d "$ANDROID_HOME/platforms" ] && [ ! -f "$opt/androidStudioFirstRun.xml" ]; then
+    printf '<application>\n  <component name="AndroidFirstRunPersistentData">\n    <version>1</version>\n  </component>\n</application>\n' \
+      > "$opt/androidStudioFirstRun.xml"
+    printf '<application>\n  <component name="AndroidSdkPathStore">\n    <option name="androidSdkAbsolutePath" value="%s" />\n  </component>\n</application>\n' \
+      "$ANDROID_HOME" > "$opt/android.sdk.path.xml"
+  fi
+  [ -f "$opt/other.xml" ] || printf '%s\n' '<application>' \
+    '  <component name="PropertyService"><![CDATA[{' \
+    '  "keyToString": {' \
+    '    "com.google.gct.login2.ui.StartupSignInDialog.shownVersion": "2026.2"' \
+    '  }' \
+    '}]]></component>' '</application>' > "$opt/other.xml"
+  [ -f "$HOME/.android/analytics.settings" ] ||
+    printf '{"userId":"%s","hasOptedIn":false,"debugDisablePublishing":false,"lastOptinPromptVersion":"2026.2"}' \
+      "$(cat /proc/sys/kernel/random/uuid)" > "$HOME/.android/analytics.settings"
 }
 
 # Settings that are missing are added; any the user has set are left as they are.
@@ -117,6 +158,8 @@ helper() {
 
 mkdir -p "$DATA"
 install_studio || exit 1
+[ -n "$ARM" ] && adapt_to_arm64
+prepare_first_run
 configure
 if [ -n "$ARM" ]; then
   fix_sdk_tools
