@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pair this phone
+Comment=Pair with this phone over wireless debugging, so Android Studio can run your apps on it
+Exec=/usr/local/bin/phone-adb --pair
+Icon=/usr/share/icons/AdwaitaLegacy/48x48/legacy/phone.png
+Terminal=false
+Categories=Development;

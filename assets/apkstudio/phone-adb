@@ -6,8 +6,16 @@
 #
 #   phone-adb            connect once, waiting up to 30s for the address
 #   phone-adb --watch    stay running, reconnecting whenever the address changes
-#                        (wireless debugging gets a new port each time it is turned on)
+#                        (wireless debugging gets a new port each time it is turned on), and
+#                        waiting for a pairing if there is none yet
+#   phone-adb --pair     ask the app for its pairing wizard (the desktop's "Pair this phone")
 SHARED=/var/lib/userland/adb
+
+if [ "${1:-}" = --pair ]; then
+  mkdir -p "$SHARED" && touch "$SHARED/pair-request"
+  echo "phone-adb: ApkStudio opens its pairing wizard, and this desktop again when it is done."
+  exit 0
+fi
 
 # The SDK's adb once it is installed, so this and Android Studio share one adb server: a client
 # of another version restarts the server, dropping the connection. (On arm64 apkstudio makes
@@ -39,17 +47,13 @@ connect() {
   adb devices 2>/dev/null | grep -q "^$a[[:space:]]*device"
 }
 
-if ! use_key; then
-  echo "phone-adb: this phone isn't paired yet. Close ApkStudio and open it again, and choose"
-  echo "phone-adb: Pair when it asks to run your apps on this phone."
-  exit 1
-fi
-
 if [ "${1:-}" = --watch ]; then
   last="" said=""
   while :; do
     a=$(address)
-    if [ -z "$a" ]; then
+    if ! use_key; then
+      [ "$said" = unpaired ] || { echo "$(date +%T) not paired yet"; said=unpaired; }
+    elif [ -z "$a" ]; then
       [ "$said" = off ] || { echo "$(date +%T) wireless debugging is off"; said=off; }
     elif [ "$a" != "$last" ] || ! adb devices 2>/dev/null | grep -q "^$a[[:space:]]*device"; then
       if connect "$a" > /dev/null; then
@@ -60,6 +64,11 @@ if [ "${1:-}" = --watch ]; then
     fi
     sleep 5
   done
+fi
+
+if ! use_key; then
+  echo "phone-adb: this phone isn't paired yet. Tap Pair this phone on the desktop."
+  exit 1
 fi
 
 for i in $(seq 30); do
@@ -75,8 +84,7 @@ fi
 if connect "$a"; then
   echo "phone-adb: connected to this phone ($a)"
 else
-  echo "phone-adb: couldn't connect to $a. If the phone no longer trusts this app, pair it again:"
-  echo "phone-adb: Settings > Developer options > Wireless debugging, forget UserLAnd's pairing,"
-  echo "phone-adb: then reopen ApkStudio and choose Pair."
+  echo "phone-adb: couldn't connect to $a. If the phone no longer trusts this app (Android"
+  echo "phone-adb: forgets a pairing unused for 7 days), tap Pair this phone on the desktop."
   exit 1
 fi

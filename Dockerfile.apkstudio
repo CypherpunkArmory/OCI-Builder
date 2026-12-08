@@ -28,8 +28,9 @@ RUN if [ "$TARGETARCH" = arm64 ]; then \
 
 COPY assets/apkstudio/apkstudio assets/apkstudio/phone-adb /usr/local/bin/
 COPY assets/apkstudio/autostart /usr/share/userland/desktop/autostart/apkstudio
-# The Standard desktop's session with the autostart hook: the base image's :next predates it
-# until that is rebuilt.
+COPY assets/apkstudio/pair-phone.desktop /usr/share/userland/desktop/icons/pair-phone.desktop
+# The Standard desktop's session with the autostart and icons hooks: the base image's :next
+# predates them until that is rebuilt.
 COPY assets/desktop/basic-session.sh /usr/share/userland/desktop/basic-session.sh
 RUN chmod a+rx /usr/local/bin/apkstudio /usr/local/bin/phone-adb \
       /usr/share/userland/desktop/autostart/apkstudio /usr/share/userland/desktop/basic-session.sh

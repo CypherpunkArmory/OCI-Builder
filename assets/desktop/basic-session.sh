@@ -1,7 +1,8 @@
 #!/bin/sh
 # The basic desktop: openbox, a taskbar (tint2) with Terminal, Firefox and Files, and a
-# desktop with the same three (PCManFM); no terminal opens by itself. Started by
-# ~/.vnc/xstartup (startVNCServerStep2.sh).
+# desktop with the same three (PCManFM); no terminal opens by itself. An app's image adds its
+# own to both (/usr/share/userland/desktop/icons). Started by ~/.vnc/xstartup
+# (startVNCServerStep2.sh).
 export XKL_XMODMAP_DISABLE=1
 # The locale the app chose from the phone's language (/usr/share/userland/locale.sh), or
 # C.UTF-8: the VNC server is started without one.
@@ -15,12 +16,21 @@ fi
 
 px() { echo $(( ($1 * UL_DPI + 48) / 96 )); }
 mkdir -p "$HOME/.config/tint2" "$HOME/Desktop" "$HOME/.config/libfm"
+# The app's own icons, after the three
+app_icons=""
+for f in /usr/share/userland/desktop/icons/*.desktop; do
+  [ -f "$f" ] && app_icons="$app_icons $f"
+done
 sed -e "s/@HEIGHT@/$(px 36)/g" -e "s/@ICON@/$(px 26)/g" -e "s/@GAP@/$(px 6)/g" \
     -e "s/@TASKW@/$(px 200)/g" /usr/share/userland/desktop/tint2rc.in > "$HOME/.config/tint2/tint2rc"
+for f in $app_icons; do
+  sed -i "\#^launcher_item_app = /usr/share/userland/desktop/files.desktop\$#a launcher_item_app = $f" \
+    "$HOME/.config/tint2/tint2rc"
+done
 # The desktop's icons, once: a user who removes one keeps it removed.
 if [ ! -f "$HOME/.config/userland-desktop-icons" ]; then
   cp /usr/share/userland/desktop/terminal.desktop /usr/share/userland/desktop/firefox.desktop \
-     /usr/share/userland/desktop/files.desktop "$HOME/Desktop/"
+     /usr/share/userland/desktop/files.desktop $app_icons "$HOME/Desktop/"
   touch "$HOME/.config/userland-desktop-icons"
 fi
 # The background (the UserLAnd penguin, centred, at about the size the DPI makes 140 pixels)
@@ -36,7 +46,7 @@ if [ ! -f "$items" ]; then
     printf '[*]\nwallpaper_mode=center\nwallpaper=/usr/share/userland/desktop/logo-%s.png\n' "$logo"
     printf 'desktop_bg=#546e7a\ndesktop_fg=#ffffff\ndesktop_shadow=#000000\ndesktop_font=Sans 9\n'
     printf 'show_documents=0\nshow_trash=0\nshow_mounts=0\n'
-    for f in terminal firefox files; do
+    for f in terminal firefox files $(for a in $app_icons; do basename "$a" .desktop; done); do
       printf '\n[%s.desktop]\nx=8\ny=%d\n' "$f" $(( 8 + i * cell ))
       i=$((i + 1))
     done
