@@ -3,8 +3,9 @@
 # against published or pinned checksums. Run in a stage on the build machine's own architecture
 # (Dockerfile.droidstudio), so nothing here runs under emulation.
 #
-#   jbr/      JetBrains Runtime 25, the build Android Studio bundles, for this architecture: Studio
-#             runs on it (STUDIO_JDK) and so does Gradle. Studio's own is x86-64 only.
+#   jbr/      JetBrains Runtime 25, the build Android Studio bundles, for this architecture, as a
+#             full JDK (jbrsdk): Studio runs on it (STUDIO_JDK), and Gradle builds with it, which
+#             needs its jlink. Studio's own is x86-64 only.
 #   arm64/    on arm64, the native parts Android Studio ships only for x86-64, from the same
 #             open-source projects for aarch64 (droidstudio copies them into Studio once it is
 #             downloaded), and android-sdk-tools: static aarch64 builds of the SDK's aapt2, aidl,
@@ -22,7 +23,7 @@ case "$TARGETARCH" in
   amd64) jbr_arch=x64 ;;
   *) echo "unsupported architecture $TARGETARCH" >&2; exit 1 ;;
 esac
-f=jbr-$JBR-linux-$jbr_arch-$JBR_BUILD.tar.gz
+f=jbrsdk-$JBR-linux-$jbr_arch-$JBR_BUILD.tar.gz
 curl -fsSLO "https://cache-redirector.jetbrains.com/intellij-jbr/$f"
 curl -fsSLO "https://cache-redirector.jetbrains.com/intellij-jbr/$f.checksum"
 sha512sum -c "$f.checksum"
