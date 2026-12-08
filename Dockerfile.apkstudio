@@ -1,0 +1,35 @@
+# The ApkStudio app's image: userland-ubuntu_basic (the Standard desktop) plus what Android
+# Studio needs to run on the phone: JetBrains' runtime for this architecture, on arm64 the
+# native parts and SDK tools Google ships only for x86-64, and the apkstudio and phone-adb
+# commands (assets/apkstudio). Android Studio and the Android SDK themselves are not in the
+# image: their terms let only Google distribute them, so apkstudio downloads them on the phone
+# once the user has accepted those terms. Built on the Standard desktop's :next, like the other
+# app images; build-apkstudio.yml rebuilds it with that image.
+
+# Downloads, on the build machine's own architecture, for the image's.
+FROM --platform=$BUILDPLATFORM debian:stable-slim AS fetch
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+    && rm -rf /var/lib/apt/lists/*
+COPY apps/apkstudio-fetch.sh /tmp/fetch.sh
+RUN TARGETARCH=$TARGETARCH sh /tmp/fetch.sh
+
+FROM ghcr.io/cypherpunkarmory/userland-ubuntu_basic:next
+ARG TARGETARCH
+
+COPY apps/apkstudio.sh /tmp/app.sh
+RUN sh /tmp/app.sh && rm /tmp/app.sh
+
+COPY --from=fetch /out/opt/apkstudio /opt/apkstudio
+# On arm64, android-sdk-tools' adb (with mDNS) comes before Ubuntu's in PATH.
+RUN if [ "$TARGETARCH" = arm64 ]; then \
+      ln -s /opt/apkstudio/arm64/sdk-tools/platform-tools/adb /usr/local/bin/adb; \
+    fi
+
+COPY assets/apkstudio/apkstudio assets/apkstudio/phone-adb /usr/local/bin/
+COPY assets/apkstudio/autostart /usr/share/userland/desktop/autostart/apkstudio
+# The Standard desktop's session with the autostart hook: the base image's :next predates it
+# until that is rebuilt.
+COPY assets/desktop/basic-session.sh /usr/share/userland/desktop/basic-session.sh
+RUN chmod a+rx /usr/local/bin/apkstudio /usr/local/bin/phone-adb \
+      /usr/share/userland/desktop/autostart/apkstudio /usr/share/userland/desktop/basic-session.sh

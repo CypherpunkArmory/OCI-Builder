@@ -1,10 +1,10 @@
 #!/bin/bash
-# droidstudio: Android Studio on this phone. DroidStudio's session runs it at the start, in the
+# apkstudio: Android Studio on this phone. ApkStudio's session runs it at the start, in the
 # terminal it opens; run it again to start Studio once more.
 #
 # The first time, it downloads Android Studio from Google (once you have accepted Google's terms
 # for it) and, on arm64, puts in the native parts Google builds only for x86-64, from the image's
-# /opt/droidstudio/arm64. Each time, it points Gradle at the image's arm64 aapt2, replaces the
+# /opt/apkstudio/arm64. Each time, it points Gradle at the image's arm64 aapt2, replaces the
 # x86-64 tools the SDK Manager installs with arm64 builds as they appear, keeps adb connected to
 # this phone (phone-adb), and starts Studio on the image's JetBrains Runtime.
 set -u
@@ -12,8 +12,8 @@ VERSION=2026.2.3.6
 NAME="Android Studio Rabbit 3 (2026.2.3)"
 URL=https://dl.google.com/dl/android/studio/ide-zips/$VERSION/android-studio-rabbit3-linux.tar.gz
 SHA256=bf835cefceb7caaa38666d89b67b6b2502cd75e33f0d7e1c39a33b5f349f0889
-DS=/opt/droidstudio
-DATA=$HOME/.local/share/droidstudio
+DS=/opt/apkstudio
+DATA=$HOME/.local/share/apkstudio
 STUDIO=$DATA/android-studio
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 export STUDIO_JDK=$DS/jbr JAVA_HOME=$DS/jbr
@@ -21,38 +21,38 @@ ARM=""
 [ "$(uname -m)" = aarch64 ] && ARM=1
 
 install_studio() {
-  [ "$(cat "$STUDIO/.droidstudio-version" 2>/dev/null)" = "$VERSION" ] && return 0
+  [ "$(cat "$STUDIO/.apkstudio-version" 2>/dev/null)" = "$VERSION" ] && return 0
   echo
-  echo "DroidStudio runs $NAME, downloaded from Google (1.6 GB)."
+  echo "ApkStudio runs $NAME, downloaded from Google (1.6 GB)."
   echo "Android Studio and the Android SDK it installs are Google's, under Google's terms:"
   echo "  https://developer.android.com/studio/terms"
   echo
   read -r -p "Type yes to accept those terms and download Android Studio: " answer
   if [ "$answer" != yes ]; then
-    echo "Not downloaded. Run droidstudio to be asked again."
+    echo "Not downloaded. Run apkstudio to be asked again."
     return 1
   fi
   mkdir -p "$DATA"
   local t=$DATA/android-studio.tar.gz
   echo "Downloading $NAME..."
   if ! curl -fL --retry 5 -C - -o "$t" "$URL"; then
-    echo "The download stopped. Run droidstudio to carry on from where it got to."
+    echo "The download stopped. Run apkstudio to carry on from where it got to."
     return 1
   fi
   echo "Checking the download..."
   if ! echo "$SHA256  $t" | sha256sum -c --quiet; then
     rm -f "$t"
-    echo "The download was damaged. Run droidstudio to download it again."
+    echo "The download was damaged. Run apkstudio to download it again."
     return 1
   fi
   echo "Unpacking it..."
   rm -rf "$STUDIO"
   tar -xzf "$t" -C "$DATA" && rm -f "$t" || return 1
   [ -n "$ARM" ] && adapt_to_arm64
-  echo "$VERSION" > "$STUDIO/.droidstudio-version"
+  echo "$VERSION" > "$STUDIO/.apkstudio-version"
 }
 
-# Studio's x86-64 natives, replaced by their aarch64 builds (see droidstudio-fetch.sh in
+# Studio's x86-64 natives, replaced by their aarch64 builds (see apkstudio-fetch.sh in
 # OCI-Builder). Its x86-64 runtime goes: STUDIO_JDK is the image's.
 adapt_to_arm64() {
   rm -rf "$STUDIO/jbr"

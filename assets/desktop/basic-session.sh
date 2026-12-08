@@ -79,7 +79,7 @@ export UL_FIREFOX_SCALE=$(awk -v d="$UL_DPI" -v w="$w" 'BEGIN { s = d / 96; m = 
 
 tint2 -c "$HOME/.config/tint2/tint2rc" &
 pcmanfm --desktop &
-# What an app's image adds to the desktop at its start (DroidStudio's opens its terminal, whose
+# What an app's image adds to the desktop at its start (ApkStudio's opens its terminal, whose
 # login shell runs the app's script): each executable here, in the background.
 for f in /usr/share/userland/desktop/autostart/*; do
   [ -x "$f" ] && "$f" &

@@ -1,19 +1,19 @@
 #!/bin/sh
-# What the DroidStudio image adds for $TARGETARCH, fetched into /out/opt/droidstudio and checked
+# What the ApkStudio image adds for $TARGETARCH, fetched into /out/opt/apkstudio and checked
 # against published or pinned checksums. Run in a stage on the build machine's own architecture
-# (Dockerfile.droidstudio), so nothing here runs under emulation.
+# (Dockerfile.apkstudio), so nothing here runs under emulation.
 #
 #   jbr/      JetBrains Runtime 25, the build Android Studio bundles, for this architecture, as a
 #             full JDK (jbrsdk): Studio runs on it (STUDIO_JDK), and Gradle builds with it, which
 #             needs its jlink. Studio's own is x86-64 only.
 #   arm64/    on arm64, the native parts Android Studio ships only for x86-64, from the same
-#             open-source projects for aarch64 (droidstudio copies them into Studio once it is
+#             open-source projects for aarch64 (apkstudio copies them into Studio once it is
 #             downloaded), and android-sdk-tools: static aarch64 builds of the SDK's aapt2, aidl,
-#             zipalign and adb (Google's are x86-64 only), which droidstudio puts in their place.
+#             zipalign and adb (Google's are x86-64 only), which apkstudio puts in their place.
 #
-# The versions match Android Studio Rabbit 3 (2026.2.3.6), the one droidstudio installs.
+# The versions match Android Studio Rabbit 3 (2026.2.3.6), the one apkstudio installs.
 set -eu
-O=/out/opt/droidstudio
+O=/out/opt/apkstudio
 mkdir -p "$O" /tmp/f
 cd /tmp/f
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Connects adb to this phone, the one DroidStudio runs on, so Android Studio can install and run
+# Connects adb to this phone, the one ApkStudio runs on, so Android Studio can install and run
 # apps here. UserLAnd pairs with the phone over wireless debugging (its "Connect to this phone"
 # wizard) and hands that pairing over in /var/lib/userland/adb (see AdbBridge in UserLAnd): the
 # key the phone now trusts, and "connect", the wireless debugging address while it is on.
@@ -10,7 +10,7 @@
 SHARED=/var/lib/userland/adb
 
 # The SDK's adb once it is installed, so this and Android Studio share one adb server: a client
-# of another version restarts the server, dropping the connection. (On arm64 droidstudio makes
+# of another version restarts the server, dropping the connection. (On arm64 apkstudio makes
 # that adb the image's aarch64 build, which is also the one in PATH.)
 ADB=adb
 sdk_adb=${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb
@@ -40,7 +40,7 @@ connect() {
 }
 
 if ! use_key; then
-  echo "phone-adb: this phone isn't paired yet. Close DroidStudio and open it again, and choose"
+  echo "phone-adb: this phone isn't paired yet. Close ApkStudio and open it again, and choose"
   echo "phone-adb: Pair when it asks to run your apps on this phone."
   exit 1
 fi
@@ -77,6 +77,6 @@ if connect "$a"; then
 else
   echo "phone-adb: couldn't connect to $a. If the phone no longer trusts this app, pair it again:"
   echo "phone-adb: Settings > Developer options > Wireless debugging, forget UserLAnd's pairing,"
-  echo "phone-adb: then reopen DroidStudio and choose Pair."
+  echo "phone-adb: then reopen ApkStudio and choose Pair."
   exit 1
 fi

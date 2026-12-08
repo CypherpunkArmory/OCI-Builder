@@ -1,4 +1,0 @@
-#!/bin/sh
-# DroidStudio: its terminal at the start of each session. The terminal's login shell runs the
-# app's script, which starts Android Studio with the droidstudio command.
-exec /usr/share/userland/desktop/terminal.sh
