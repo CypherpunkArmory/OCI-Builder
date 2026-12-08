@@ -15,7 +15,7 @@ SHARED=/var/lib/userland/adb
 ADB=adb
 sdk_adb=${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb
 "$sdk_adb" version > /dev/null 2>&1 && ADB=$sdk_adb
-adb() { "$ADB" "$@"; }
+adb() { command "$ADB" "$@"; }   # command: not this function again when ADB is plain adb
 
 # The phone trusts UserLAnd's key, so this adb uses the same one. A changed key needs a new adb
 # server: the server reads its keys only when it starts.
