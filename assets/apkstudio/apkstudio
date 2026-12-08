@@ -101,6 +101,13 @@ prepare_first_run() {
     '    "com.google.gct.login2.ui.StartupSignInDialog.shownVersion": "2026.2"' \
     '  }' \
     '}]]></component>' '</application>' > "$opt/other.xml"
+  # The usage-statistics answer is a consent of the IDE platform's, and Android's analytics
+  # settings beside it
+  local consent=$HOME/.local/share/Google/consentOptions/accepted
+  if [ ! -f "$consent" ]; then
+    mkdir -p "$(dirname "$consent")"
+    printf 'rsch.send.usage.stat:1.0:0:%s000' "$(date +%s)" > "$consent"
+  fi
   [ -f "$HOME/.android/analytics.settings" ] ||
     printf '{"userId":"%s","hasOptedIn":false,"debugDisablePublishing":false,"lastOptinPromptVersion":"2026.2"}' \
       "$(cat /proc/sys/kernel/random/uuid)" > "$HOME/.android/analytics.settings"
