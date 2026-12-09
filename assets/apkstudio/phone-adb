@@ -9,10 +9,65 @@
 #                        (wireless debugging gets a new port each time it is turned on), and
 #                        waiting for a pairing if there is none yet
 #   phone-adb --pair     ask the app for its pairing wizard (the desktop's "Pair this phone")
+#
+# In a virtual machine the app can't write into this filesystem as the session runs: it gives
+# the key at each start, with "bridge" (a port of the app's and a token), and the port of
+# wireless debugging is asked for there. The phone is the guest's gateway; a VM without a network
+# device reaches it through UserLAnd VM's relay instead (its proxy at 127.0.0.1:1080), and adb
+# through a forward (socat) to that.
 SHARED=/var/lib/userland/adb
+RELAY_PORT=15039
+STATE=$HOME/.local/share/apkstudio
+
+# The phone, as this guest reaches it: its default gateway (none without a network device)
+gateway() {
+  local h
+  h=$(awk '$2 == "00000000" { print $3; exit }' /proc/net/route 2>/dev/null)
+  [ -n "$h" ] && echo "$((16#${h:6:2})).$((16#${h:4:2})).$((16#${h:2:2})).$((16#${h:0:2}))"
+}
+
+# bridge_ask port|pair: the app's one-line answer
+bridge_ask() {
+  local port token gw line reply
+  read -r port token < "$SHARED/bridge" 2> /dev/null || return 1
+  gw=$(gateway)
+  if [ -n "$gw" ]; then
+    exec 3<> "/dev/tcp/$gw/$port" || return 1
+  else
+    exec 3<> /dev/tcp/127.0.0.1/1080 || return 1
+    printf 'CONNECT 127.0.0.1:%s HTTP/1.1\r\nHost: 127.0.0.1:%s\r\n\r\n' "$port" "$port" >&3
+    IFS= read -r -t 5 line <&3
+    case "$line" in *" 200"*) ;; *) exec 3<&-; return 1 ;; esac
+    while IFS= read -r -t 5 line <&3 && [ -n "${line%$'\r'}" ]; do :; done
+  fi
+  printf '%s %s\n' "$1" "$token" >&3
+  IFS= read -r -t 5 reply <&3
+  exec 3<&-
+  echo "${reply%$'\r'}"
+}
+
+# Without a network device, the guest's 127.0.0.1:RELAY_PORT forwarded to the phone's
+# 127.0.0.1:<port>, again whenever the port changes
+relay_to() {
+  local p=$1 pid
+  mkdir -p "$STATE"
+  if [ "$(cat "$STATE/relay.port" 2> /dev/null)" != "$p" ] || ! kill -0 "$(cat "$STATE/relay.pid" 2> /dev/null)" 2> /dev/null; then
+    pid=$(cat "$STATE/relay.pid" 2> /dev/null) && kill "$pid" 2> /dev/null
+    setsid socat "TCP-LISTEN:$RELAY_PORT,bind=127.0.0.1,reuseaddr,fork" \
+      "PROXY:127.0.0.1:127.0.0.1:$p,proxyport=1080" < /dev/null > /dev/null 2>&1 &
+    echo $! > "$STATE/relay.pid"
+    echo "$p" > "$STATE/relay.port"
+    sleep 1
+  fi
+  echo "127.0.0.1:$RELAY_PORT"
+}
 
 if [ "${1:-}" = --pair ]; then
-  mkdir -p "$SHARED" && touch "$SHARED/pair-request"
+  if [ -r "$SHARED/bridge" ]; then
+    [ "$(bridge_ask pair)" = ok ] || { echo "phone-adb: ApkStudio didn't answer. Open it, then try again."; exit 1; }
+  else
+    mkdir -p "$SHARED" && touch "$SHARED/pair-request"
+  fi
   echo "phone-adb: ApkStudio opens its pairing wizard, and this desktop again when it is done."
   exit 0
 fi
@@ -38,7 +93,17 @@ use_key() {
   fi
 }
 
-address() { cat "$SHARED/connect" 2>/dev/null; }
+address() {
+  if [ -r "$SHARED/bridge" ]; then
+    local p gw
+    p=$(bridge_ask port) || return
+    case "$p" in ''|*[!0-9]*) return ;; esac   # off, or no answer
+    gw=$(gateway)
+    if [ -n "$gw" ]; then echo "$gw:$p"; else relay_to "$p"; fi
+  else
+    cat "$SHARED/connect" 2>/dev/null
+  fi
+}
 
 connect() {
   local a=$1

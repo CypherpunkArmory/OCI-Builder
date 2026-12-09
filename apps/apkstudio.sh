@@ -9,7 +9,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get update
 apt-get install -y --no-install-recommends \
-  ca-certificates curl unzip git \
+  ca-certificates curl unzip git socat \
   fontconfig fonts-dejavu-core libxtst6 libxi6 libxrender1 libfreetype6 libegl1 \
   wmctrl adb
 apt-get clean

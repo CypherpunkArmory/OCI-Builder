@@ -10,6 +10,10 @@
 # the image's arm64 aapt2, replaces the x86-64 tools the SDK Manager installs with arm64 builds
 # as they appear, keeps adb connected to this phone (phone-adb), and starts Studio on the image's
 # JetBrains Runtime. Without the app's downloads (an older ApkStudio), it downloads Studio itself.
+#
+# In a virtual machine the app can't reach this filesystem, so it hands over the list of
+# downloads instead (see ExtraDownloads.vmSetupScript in UserLAnd), and they are fetched here,
+# the first time, before anything else.
 set -u
 VERSION=2026.2.3.6
 NAME="Android Studio Rabbit 3 (2026.2.3)"
@@ -19,6 +23,51 @@ DS=/opt/apkstudio
 DATA=$HOME/.local/share/apkstudio
 # What the app downloaded, and whether the user accepted Google's terms there
 DOWNLOADS=/var/lib/userland/downloads
+
+# Each download on the app's list (id|url|algorithm|checksum|size|into|strip|package dir) that
+# isn't done: fetched (resuming), checked, unpacked into /<into>, and given its package.xml.
+fetch_downloads() {
+  local list=$DOWNLOADS/list id url algo sum size into strip pkg f check
+  [ -f "$list" ] && [ -f "$DOWNLOADS/terms-accepted" ] || return 0
+  while IFS='|' read -r id url algo sum size into strip pkg; do
+    [ -n "$id" ] && [ ! -f "$DOWNLOADS/$id.done" ] || continue
+    f=$DOWNLOADS/$id.part
+    echo "Downloading $id from Google ($((size / 1000000)) MB)..."
+    if ! curl -fL --retry 5 -C - -o "$f" "$url" < /dev/null; then
+      echo "The download stopped. Run apkstudio to carry on from where it got to."
+      return 1
+    fi
+    case "$algo" in SHA-256) check=sha256sum ;; *) check=sha1sum ;; esac
+    if ! echo "$sum  $f" | $check -c --quiet; then
+      rm -f "$f"
+      echo "The download was damaged. Run apkstudio to download it again."
+      return 1
+    fi
+    echo "Unpacking it..."
+    mkdir -p "/$into"
+    case "$url" in
+      *.zip) unzip_into "$f" "/$into" "$strip" ;;
+      *) tar -xzf "$f" -C "/$into" ;;
+    esac || { echo "It didn't unpack: is there room? Run apkstudio to try again."; return 1; }
+    rm -f "$f"
+    if [ -n "$pkg" ] && [ -f "$DOWNLOADS/$id.package.xml" ]; then
+      cp "$DOWNLOADS/$id.package.xml" "/$pkg/package.xml"
+    fi
+    touch "$DOWNLOADS/$id.done"
+  done < "$list"
+}
+
+# unzip_into ZIP DIR STRIP: the zip's contents in DIR, less its top directory when STRIP is 1
+unzip_into() {
+  [ "$3" = 1 ] || { unzip -q -o "$1" -d "$2"; return; }
+  local tmp top
+  tmp=$(mktemp -d "$2/.unzip.XXXXXX") || return 1
+  unzip -q -o "$1" -d "$tmp" || { rm -rf "$tmp"; return 1; }
+  for top in "$tmp"/*/; do cp -a "$top". "$2"/ || { rm -rf "$tmp"; return 1; }; done
+  rm -rf "$tmp"
+}
+
+fetch_downloads || exit 1
 STUDIO=/opt/android-studio
 [ -x "$STUDIO/bin/studio.sh" ] || STUDIO=$DATA/android-studio
 if [ -d /opt/android-sdk/platforms ]; then export ANDROID_HOME=/opt/android-sdk
@@ -115,22 +164,27 @@ prepare_first_run() {
 
 # Settings that are missing are added; any the user has set are left as they are.
 configure() {
-  local p=$HOME/.gradle/gradle.properties
+  local p=$HOME/.gradle/gradle.properties mem
+  # Memory in GB: a phone's, or a virtual machine's, which has less (half the phone's, often)
+  mem=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
   mkdir -p "$HOME/.gradle"
   setprop() { grep -q "^$1=" "$p" 2>/dev/null || echo "$1=$2" >> "$p"; }
   # AGP downloads an x86-64 aapt2.
   [ -n "$ARM" ] && setprop android.aapt2FromMavenOverride "$DS/arm64/sdk-tools/build-tools/aapt2"
   # Room for Studio beside Gradle on a phone, and no file watching (proot's inotify is limited).
-  setprop org.gradle.jvmargs "-Xmx1536m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+  local gradle_heap=1536m
+  [ "${mem:-0}" -lt 5 ] && gradle_heap=1024m
+  setprop org.gradle.jvmargs "-Xmx$gradle_heap -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
   setprop org.gradle.workers.max 2
   setprop org.gradle.vfs.watch false
   setprop kotlin.compiler.execution.strategy in-process
 
-  # Studio's own heap: 2 GB on a phone with 10 GB or more, else 1.5 GB.
-  local dir mem heap=1536m
+  # Studio's own heap: 2 GB on a phone with 10 GB or more, 1.25 GB in under 5 GB (a VM), else
+  # 1.5 GB.
+  local dir heap=1536m
   dir=$(sed -n 's/.*"dataDirectoryName": *"\([^"]*\)".*/\1/p' "$STUDIO/product-info.json" | head -1)
-  mem=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
   [ "${mem:-0}" -ge 9 ] && heap=2048m
+  [ "${mem:-0}" -lt 5 ] && heap=1280m
   if [ -n "$dir" ] && [ ! -f "$HOME/.config/Google/$dir/studio64.vmoptions" ]; then
     mkdir -p "$HOME/.config/Google/$dir"
     echo "-Xmx$heap" > "$HOME/.config/Google/$dir/studio64.vmoptions"
