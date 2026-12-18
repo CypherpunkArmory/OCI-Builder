@@ -1,7 +1,16 @@
-# The GIMP app's image: userland-debian plus GIMP. Built on the base rather than from
-# debian:latest so it carries the base's /support files and fixes; build-gimp.yml rebuilds
-# it whenever the base is rebuilt.
-FROM ghcr.io/cypherpunkarmory/userland-debian:next
+# The GIMP app's image: userland-ubuntu_basic (the Standard desktop) plus GIMP. The desktop
+# brings sizing for the phone's screen (apply-dpi.sh), the app's languages (fonts, GTK's
+# translations; GIMP's own come in its package) and a taskbar with Terminal, Firefox and Files,
+# to which this adds GIMP. Built on the Standard desktop's :next, like the other app images;
+# build-gimp.yml rebuilds it with that image.
+FROM ghcr.io/cypherpunkarmory/userland-ubuntu_basic:next
 
 COPY apps/gimp.sh /tmp/app.sh
 RUN sh /tmp/app.sh && rm /tmp/app.sh
+
+COPY assets/gimp/autostart /usr/share/userland/desktop/autostart/gimp
+COPY assets/gimp/gimp.desktop /usr/share/userland/desktop/icons/gimp.desktop
+# The Standard desktop's session with the autostart and icons hooks, in case the base image's
+# :next predates them.
+COPY assets/desktop/basic-session.sh /usr/share/userland/desktop/basic-session.sh
+RUN chmod a+rx /usr/share/userland/desktop/autostart/gimp /usr/share/userland/desktop/basic-session.sh
