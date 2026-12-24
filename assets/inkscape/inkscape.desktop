@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Inkscape
+Comment=Create and edit vector drawings (SVG)
+Exec=inkscape %F
+Icon=org.inkscape.Inkscape
+Terminal=false
+Categories=Graphics;
